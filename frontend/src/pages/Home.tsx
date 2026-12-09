@@ -128,7 +128,7 @@ const Home = () => {
               <p><strong>Author:</strong> {state.videoDetails.author}</p>
 
               <div className="mt-4">
-                <Select onValueChange={(val:any) => dispatch({ type: 'SET_SELECTED_QUALITY', payload: val })}>
+                <Select onValueChange={(val) => dispatch({ type: 'SET_SELECTED_QUALITY', payload: val })}>
                   <SelectTrigger className="w-full sm:w-64 mx-auto">
                     <SelectValue placeholder="Select quality" />
                   </SelectTrigger>
