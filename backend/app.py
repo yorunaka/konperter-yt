@@ -9,6 +9,7 @@ import re
 import subprocess
 import time
 import threading
+import traceback
 
 app = Flask(__name__)
 
@@ -72,7 +73,7 @@ def checkpoint():
         return jsonify({"error": "Invalid YouTube URL"}), 400
 
     try:
-        yt = YouTube(link)
+        yt = YouTube(link, client='WEB')
         if yt.length and yt.length > MAX_VIDEO_SECONDS:
             return jsonify({"error": "Video exceeds the 20-minute limit."}), 400
 
@@ -98,8 +99,10 @@ def checkpoint():
             "qualities": qualities,
             "thumbnail_url": yt.thumbnail_url
         })
-    except Exception:
-        return jsonify({"error": "Could not fetch video details."}), 500
+    except Exception as e:
+        print(f"[YouTube Error] {type(e).__name__}: {e}")
+        traceback.print_exc()
+        return jsonify({"error": f"YouTube error: {type(e).__name__}"}), 500
 
 @app.route('/convert', methods=['POST'])
 @limiter.limit("3 per minute; 15 per hour")
@@ -116,7 +119,7 @@ def convert():
         return jsonify({"error": "Server is busy converting another video. Try again in a few seconds."}), 503
 
     try:
-        yt = YouTube(link)
+        yt = YouTube(link, client='WEB')
         if yt.length and yt.length > MAX_VIDEO_SECONDS:
             return jsonify({"error": "Video exceeds the 20-minute limit."}), 400
 
@@ -157,8 +160,10 @@ def convert():
             "message": "Conversion successful",
             "download_url": download_url
         })
-    except Exception:
-        return jsonify({"error": "Conversion failed."}), 500
+    except Exception as e:
+        print(f"[YouTube Error] {type(e).__name__}: {e}")
+        traceback.print_exc()
+        return jsonify({"error": f"YouTube error: {type(e).__name__}"}), 500
     finally:
         convert_semaphore.release()
 
