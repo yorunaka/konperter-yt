@@ -71,9 +71,23 @@ def checkpoint():
 
     if not link or not YOUTUBE_REGEX.match(link):
         return jsonify({"error": "Invalid YouTube URL"}), 400
+    
+    def get_youtube(link):
+        clients = ['ANDROID_VR', 'IOS', 'TV_EMBED', 'WEB']
+        last_err = None
+        for client in clients:
+            try:
+                yt = YouTube(link, client=client)
+                # Trigger metadata fetch to verify this client isn't 429-blocked
+                _ = yt.title
+                return yt
+            except Exception as e:
+                print(f"[Client {client} failed] {type(e).__name__}: {e}")
+                last_err = e
+        raise last_err
 
     try:
-        yt = YouTube(link, client='WEB')
+        yt = get_youtube(link)
         if yt.length and yt.length > MAX_VIDEO_SECONDS:
             return jsonify({"error": "Video exceeds the 20-minute limit."}), 400
 
@@ -118,8 +132,22 @@ def convert():
     if not convert_semaphore.acquire(blocking=False):
         return jsonify({"error": "Server is busy converting another video. Try again in a few seconds."}), 503
 
+    def get_youtube(link):
+        clients = ['ANDROID_VR', 'IOS', 'TV_EMBED', 'WEB']
+        last_err = None
+        for client in clients:
+            try:
+                yt = YouTube(link, client=client)
+                # Trigger metadata fetch to verify this client isn't 429-blocked
+                _ = yt.title
+                return yt
+            except Exception as e:
+                print(f"[Client {client} failed] {type(e).__name__}: {e}")
+                last_err = e
+        raise last_err
+    
     try:
-        yt = YouTube(link, client='WEB')
+        yt = get_youtube(link)
         if yt.length and yt.length > MAX_VIDEO_SECONDS:
             return jsonify({"error": "Video exceeds the 20-minute limit."}), 400
 
