@@ -17,7 +17,7 @@ app = Flask(__name__)
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
 # 2. Restrict CORS to your frontend domain (set FRONTEND_URL in Render env vars)
-FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000")
+FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000").rstrip("/")
 CORS(app, resources={r"/*": {"origins": [FRONTEND_URL, "http://localhost:3000"]}})
 
 # 3. IP-based rate limiter (in-memory, works cleanly with --workers 1)
@@ -36,9 +36,17 @@ deletion_schedule = {}
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 YOUTUBE_REGEX = re.compile(
-    r'^(https?://)?(www\.)?(youtube\.com/(watch\?v=|shorts/)|youtu\.be/)[\w-]{11}'
+    r'^(https?://)?(www\.|m\.|music\.)?(youtube\.com/(watch\?v=|shorts/|live/)|youtu\.be/)[\w-]{11}'
 )
 MAX_VIDEO_SECONDS = 1200  # 20 minutes max to protect free-tier disk/RAM
+
+
+def get_youtube(link):
+    """Instantiate YouTube with optional PROXY_URL env var to bypass Render's 429 IP block."""
+    proxy_url = os.environ.get("PROXY_URL", "").strip()
+    proxies = {"http": proxy_url, "https": proxy_url} if proxy_url else None
+    return YouTube(link, proxies=proxies)
+
 
 def cleanup_converted_files(interval=60):
     while True:
@@ -57,11 +65,14 @@ def cleanup_converted_files(interval=60):
             deletion_schedule.pop(filename, None)
         time.sleep(interval)
 
+
 threading.Thread(target=cleanup_converted_files, daemon=True).start()
+
 
 @app.errorhandler(429)
 def ratelimit_handler(e):
     return jsonify({"error": "Too many requests. Please slow down and try again later."}), 429
+
 
 @app.route('/checkpoint', methods=['POST'])
 @limiter.limit("15 per minute")
@@ -71,20 +82,6 @@ def checkpoint():
 
     if not link or not YOUTUBE_REGEX.match(link):
         return jsonify({"error": "Invalid YouTube URL"}), 400
-    
-    def get_youtube(link):
-        clients = ['ANDROID_VR', 'IOS', 'TV_EMBED', 'WEB']
-        last_err = None
-        for client in clients:
-            try:
-                yt = YouTube(link, client=client)
-                # Trigger metadata fetch to verify this client isn't 429-blocked
-                _ = yt.title
-                return yt
-            except Exception as e:
-                print(f"[Client {client} failed] {type(e).__name__}: {e}")
-                last_err = e
-        raise last_err
 
     try:
         yt = get_youtube(link)
@@ -118,6 +115,7 @@ def checkpoint():
         traceback.print_exc()
         return jsonify({"error": f"YouTube error: {type(e).__name__}"}), 500
 
+
 @app.route('/convert', methods=['POST'])
 @limiter.limit("3 per minute; 15 per hour")
 def convert():
@@ -132,20 +130,6 @@ def convert():
     if not convert_semaphore.acquire(blocking=False):
         return jsonify({"error": "Server is busy converting another video. Try again in a few seconds."}), 503
 
-    def get_youtube(link):
-        clients = ['ANDROID_VR', 'IOS', 'TV_EMBED', 'WEB']
-        last_err = None
-        for client in clients:
-            try:
-                yt = YouTube(link, client=client)
-                # Trigger metadata fetch to verify this client isn't 429-blocked
-                _ = yt.title
-                return yt
-            except Exception as e:
-                print(f"[Client {client} failed] {type(e).__name__}: {e}")
-                last_err = e
-        raise last_err
-    
     try:
         yt = get_youtube(link)
         if yt.length and yt.length > MAX_VIDEO_SECONDS:
@@ -195,10 +179,12 @@ def convert():
     finally:
         convert_semaphore.release()
 
+
 @app.route('/static/converted/<path:filename>')
 @limiter.limit("20 per minute")
 def download_file(filename):
     return send_from_directory(DOWNLOAD_DIR, filename, as_attachment=True)
+
 
 if __name__ == '__main__':
     port = int(os.environ.get("PORT", 5000))
