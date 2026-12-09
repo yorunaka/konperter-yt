@@ -1,5 +1,5 @@
 flask
 flask-cors
 flask-limiter
-pytubefix
+yt-dlp
 gunicorn
