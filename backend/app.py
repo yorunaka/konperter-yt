@@ -37,7 +37,7 @@ convert_semaphore = threading.Semaphore(1)
 
 DOWNLOAD_DIR = "/tmp/converted"
 COOKIE_FILE_PATH = "/tmp/youtube_cookies.txt"
-API_SECRET = os.environ.get("API_SECRET", "").strip()
+API_SECRET = os.environ.get("KONPERTERYT_API_SECRET", "").strip()
 deletion_schedule = {}
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
