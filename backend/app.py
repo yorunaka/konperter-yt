@@ -70,7 +70,7 @@ def get_base_ydl_opts():
         "geo_bypass": True,
         "nocheckcertificate": True,
         "sleep_interval_requests": 1,
-        "js_runtimes": {"node": {}},
+        "js_runtimes": {"deno": {}},
     }
     if cookie_path:
         opts["cookiefile"] = cookie_path
