@@ -4,9 +4,9 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.middleware.proxy_fix import ProxyFix
 import yt_dlp
+import base64
 import os
 import re
-import subprocess
 import time
 import threading
 import traceback
@@ -16,11 +16,15 @@ app = Flask(__name__)
 # 1. Trust Render's reverse proxy so rate-limiting tracks real client IPs
 app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
 
-# 2. Restrict CORS to your frontend domain (set FRONTEND_URL in Render env vars)
+# 2. Restrict CORS to your frontend domain
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "http://localhost:3000").rstrip("/")
-CORS(app, resources={r"/*": {"origins": [FRONTEND_URL, "http://localhost:3000"]}})
+CORS(
+    app,
+    resources={r"/*": {"origins": [FRONTEND_URL, "http://localhost:3000"]}},
+    allow_headers=["Content-Type", "X-API-Key"]
+)
 
-# 3. IP-based rate limiter (in-memory, works cleanly with --workers 1)
+# 3. IP-based rate limiter
 limiter = Limiter(
     get_remote_address,
     app=app,
@@ -28,34 +32,61 @@ limiter = Limiter(
     storage_uri="memory://"
 )
 
-# 4. Prevent RAM crashes by allowing only 1 FFmpeg merge at a time
+# 4. Prevent RAM crashes by allowing only 1 conversion at a time
 convert_semaphore = threading.Semaphore(1)
 
 DOWNLOAD_DIR = "/tmp/converted"
+COOKIE_FILE_PATH = "/tmp/youtube_cookies.txt"
+API_SECRET = os.environ.get("API_SECRET", "").strip()
 deletion_schedule = {}
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
 YOUTUBE_REGEX = re.compile(
     r'^(https?://)?(www\.|m\.|music\.)?(youtube\.com/(watch\?v=|shorts/|live/)|youtu\.be/)[\w-]{11}'
 )
-MAX_VIDEO_SECONDS = 1200  # 20 minutes max to protect free-tier disk/RAM
+MAX_VIDEO_SECONDS = 1200  # 20 minutes max
+
+
+def setup_cookies():
+    """Decode base64 cookies from Render env var into a restricted cookies.txt file."""
+    b64_cookies = os.environ.get("YOUTUBE_COOKIES_B64", "").strip()
+    if b64_cookies and not os.path.exists(COOKIE_FILE_PATH):
+        try:
+            with open(COOKIE_FILE_PATH, "wb") as f:
+                f.write(base64.b64decode(b64_cookies))
+            os.chmod(COOKIE_FILE_PATH, 0o600)
+        except Exception as e:
+            print(f"[Cookie Setup Error] {e}")
+    return COOKIE_FILE_PATH if os.path.exists(COOKIE_FILE_PATH) else None
 
 
 def get_base_ydl_opts():
-    """Configure yt-dlp to use mobile Innertube clients (skips watch_html 429) and optional PROXY_URL."""
+    """Configure yt-dlp with burner cookies and browser headers to bypass bot detection."""
+    cookie_path = setup_cookies()
     opts = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
+        "geo_bypass": True,
+        "nocheckcertificate": True,
+        "sleep_interval_requests": 1,
         "extractor_args": {
             "youtube": {
-                "player_client": ["android", "ios"]
+                "player_client": ["tv_embedded", "web"],
+                "player_skip": ["webpage", "configs"],
             }
         },
+        "http_headers": {
+            "User-Agent": (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "Accept-Language": "en-US,en;q=0.9",
+        },
     }
-    proxy_url = os.environ.get("PROXY_URL", "").strip()
-    if proxy_url:
-        opts["proxy"] = proxy_url
+    if cookie_path:
+        opts["cookiefile"] = cookie_path
     return opts
 
 
@@ -64,7 +95,8 @@ def cleanup_converted_files(interval=60):
         now = time.time()
         expired = []
         for filename, created_at in list(deletion_schedule.items()):
-            if now - created_at > 1800:
+            # Delete after 10 minutes (600s) to preserve free-tier disk space
+            if now - created_at > 600:
                 file_path = os.path.join(DOWNLOAD_DIR, filename)
                 if os.path.exists(file_path):
                     try:
@@ -78,6 +110,15 @@ def cleanup_converted_files(interval=60):
 
 
 threading.Thread(target=cleanup_converted_files, daemon=True).start()
+
+
+@app.before_request
+def require_api_key():
+    """Block unauthorized requests if API_SECRET is configured."""
+    if request.method == "OPTIONS" or request.path.startswith("/static/converted/"):
+        return
+    if API_SECRET and request.headers.get("X-API-Key") != API_SECRET:
+        return jsonify({"error": "Unauthorized"}), 401
 
 
 @app.errorhandler(429)
@@ -103,15 +144,13 @@ def checkpoint():
             return jsonify({"error": "Video exceeds the 20-minute limit."}), 400
 
         formats = info.get("formats") or []
-        # Sort highest resolution first so deduplication picks the best bitrate per resolution
         video_formats = sorted(
             [
                 f for f in formats
                 if f.get("ext") == "mp4"
                 and f.get("vcodec") not in (None, "none")
                 and f.get("acodec") in (None, "none")
-                and (f.get("height") or 0) <= 720
-                and (f.get("height") or 0) > 0
+                and 0 < (f.get("height") or 0) <= 720
             ],
             key=lambda f: (f.get("height") or 0, f.get("tbr") or 0),
             reverse=True,
@@ -152,63 +191,34 @@ def convert():
     data = request.get_json(silent=True)
     link = (data or {}).get('link', '').strip()
     itag = (data or {}).get('itag')
+    title = (data or {}).get('title', 'video')
 
     if not link or not YOUTUBE_REGEX.match(link) or not itag:
         return jsonify({"error": "Invalid parameters"}), 400
 
-    # Reject immediately if another conversion is currently occupying RAM
     if not convert_semaphore.acquire(blocking=False):
         return jsonify({"error": "Server is busy converting another video. Try again in a few seconds."}), 503
 
     try:
-        with yt_dlp.YoutubeDL(get_base_ydl_opts()) as ydl:
-            info = ydl.extract_info(link, download=False)
-
-        duration = info.get("duration") or 0
-        if duration > MAX_VIDEO_SECONDS:
-            return jsonify({"error": "Video exceeds the 20-minute limit."}), 400
-
-        title = info.get("title", "video")
-        safe_title = re.sub(r'[^a-zA-Z0-9_-]', '_', title)[:50]
+        safe_title = re.sub(r'[^a-zA-Z0-9_-]', '_', str(title))[:50]
         unique_prefix = f"{int(time.time())}_{safe_title}"
-        video_path = os.path.join(DOWNLOAD_DIR, f"{unique_prefix}_video.mp4")
-        audio_path = os.path.join(DOWNLOAD_DIR, f"{unique_prefix}_audio.m4a")
         output_filename = f"{unique_prefix}_merged.mp4"
         output_path = os.path.join(DOWNLOAD_DIR, output_filename)
 
-        # Download selected video stream (format_id / itag)
-        video_opts = get_base_ydl_opts()
-        video_opts.update({
-            "format": str(itag),
-            "outtmpl": video_path,
+        # Download selected video + best audio and merge via FFmpeg in one pass
+        merged_opts = get_base_ydl_opts()
+        merged_opts.update({
+            "format": f"{itag}+bestaudio[ext=m4a]/bestaudio",
+            "merge_output_format": "mp4",
+            "outtmpl": output_path,
+            "match_filter": yt_dlp.utils.match_filter_func(f"duration <= {MAX_VIDEO_SECONDS}"),
         })
-        with yt_dlp.YoutubeDL(video_opts) as ydl:
+
+        with yt_dlp.YoutubeDL(merged_opts) as ydl:
             ydl.download([link])
 
-        # Download best m4a/aac audio stream
-        audio_opts = get_base_ydl_opts()
-        audio_opts.update({
-            "format": "bestaudio[ext=m4a]/bestaudio",
-            "outtmpl": audio_path,
-        })
-        with yt_dlp.YoutubeDL(audio_opts) as ydl:
-            ydl.download([link])
-
-        if not os.path.exists(video_path) or not os.path.exists(audio_path):
-            return jsonify({"error": "Streams not found"}), 404
-
-        command = [
-            "ffmpeg", "-y",
-            "-i", video_path,
-            "-i", audio_path,
-            "-c:v", "copy",
-            "-c:a", "aac",
-            output_path
-        ]
-        subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
-
-        os.remove(video_path)
-        os.remove(audio_path)
+        if not os.path.exists(output_path):
+            return jsonify({"error": "Conversion failed or video exceeded 20 minutes."}), 400
 
         host = request.host_url.rstrip('/')
         download_url = f"{host}/static/converted/{output_filename}"
