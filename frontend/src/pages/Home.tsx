@@ -13,7 +13,7 @@ import { reducer, initialState } from '@/reducers/videoReducer'
 const Home = () => {
   const [state, dispatch] = useReducer(reducer, initialState)
   const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:5000";
-
+  const API_SECRET = process.env.KONPERTERYT_API_SECRET || "your-super-secret-api-key"
   useEffect(() => {
     dispatch({ type: 'SET_IS_CLIENT', payload: true })
   }, [])
@@ -24,7 +24,7 @@ const Home = () => {
     try {
       const res = await fetch(`${API_URL}/checkpoint`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', "X-API-KEY": API_SECRET },
         body: JSON.stringify({ link: state.link }),
       })
       const data = await res.json()
@@ -51,7 +51,7 @@ const Home = () => {
     try {
       const res = await fetch(`${API_URL}/convert`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', "X-API-KEY": API_SECRET  },
         body: JSON.stringify({ link: state.link, itag: state.selectedQuality }),
       })
       const data = await res.json()
