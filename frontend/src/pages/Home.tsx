@@ -13,7 +13,7 @@ import { reducer, initialState } from '@/reducers/videoReducer'
 const Home = () => {
   const [state, dispatch] = useReducer(reducer, initialState)
   const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:5000";
-  const API_SECRET = process.env.KONPERTERYT_API_SECRET || "your-super-secret-api-key"
+  const API_SECRET = process.env.NEXT_PUBLIC_KONPERTERYT_API_SECRET || "your-super-secret-api-key"
   useEffect(() => {
     dispatch({ type: 'SET_IS_CLIENT', payload: true })
   }, [])
