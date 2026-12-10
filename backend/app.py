@@ -70,20 +70,6 @@ def get_base_ydl_opts():
         "geo_bypass": True,
         "nocheckcertificate": True,
         "sleep_interval_requests": 1,
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["tv_embedded", "web"],
-                "player_skip": ["webpage", "configs"],
-            }
-        },
-        "http_headers": {
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/131.0.0.0 Safari/537.36"
-            ),
-            "Accept-Language": "en-US,en;q=0.9",
-        },
     }
     if cookie_path:
         opts["cookiefile"] = cookie_path
