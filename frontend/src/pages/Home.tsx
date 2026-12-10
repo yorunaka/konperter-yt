@@ -19,6 +19,7 @@ const Home = () => {
   }, [])
 
   const handleCheckpoint = async () => {
+    dispatch({ type: 'RESET_VIDEO' });
     dispatch({ type: 'SET_LOADING', payload: true })
     dispatch({ type: 'SET_ERROR', payload: null })
     try {
@@ -77,7 +78,7 @@ const Home = () => {
       <div className="relative w-full max-w-2xl bg-white rounded-xl shadow-xl p-6">
 
         {state.videoDetails?.thumbnail_url && (
-          <div className="absolute inset-0 z-0 opacity-20 blur-xl overflow-hidden rounded-xl">
+          <div className="absolute inset-0 -z-0 opacity-30 blur-xl overflow-hidden">
             <Image
               src={state.videoDetails.thumbnail_url}
               alt="Video Thumbnail"
@@ -90,7 +91,7 @@ const Home = () => {
         <div className="relative z-10">
           <h1 className="text-3xl font-bold text-center mb-2">Konperter Yutub</h1>
           <p className="text-center text-gray-600">Convert your YouTube videos to MP4</p>
-          <p className="text-center text-gray-600 mb-6">made by</p><a className='text-blue-200 hover:cursor-pointer' >Yorunaka</a>
+          <p className="text-center text-gray-600 mb-6">made by<span className='text-blue-500 hover:cursor-pointer' > Yorunaka</span></p>
 
 
           <div className="flex flex-col gap-2 items-center justify-center mb-4">
@@ -108,62 +109,62 @@ const Home = () => {
               Search
             </button>
             </div>
+            {state.loading && <p className="text-center text-gray-600 mb-4">Loading...</p>}
+            {state.error && <p className="text-center text-red-500 mb-4">{state.error}</p>}
+
+            {state.videoDetails && state.isClient && (
+              <div className="text-center mt-4 text-gray-800">
+                <Image
+                  src={state.videoDetails.thumbnail_url}
+                  alt="Video Thumbnail"
+                  width={320}
+                  height={180}
+                  className="rounded-lg mx-auto mb-4"
+                />
+                <h2 className="text-xl font-semibold mb-1">{state.videoDetails.title}</h2>
+                <p><strong>Duration:</strong> {formatDuration(state.videoDetails.length)}</p>
+                <p><strong>Author:</strong> {state.videoDetails.author}</p>
+
+                <div className="mt-4">
+                  <Select onValueChange={(val) => dispatch({ type: 'SET_SELECTED_QUALITY', payload: val })}>
+                    <SelectTrigger className="w-full sm:w-64 mx-auto">
+                      <SelectValue placeholder="Select quality" />
+                    </SelectTrigger>
+                    <SelectContent className="bg-white">
+                      {state.qualities.map((q, idx) => (
+                        <SelectItem className="hover:bg-slate-200" key={idx} value={q.itag.toString()}>
+                          {q.quality} {q.filesize_mb ? `(${q.filesize_mb} MB)` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="mt-4">
+                  <button
+                    onClick={handleConvert}
+                    className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition"
+                  >
+                    Convert
+                  </button>
+                </div>
+
+                {state.downloadUrl && (
+                  <div className="mt-4">
+                    <a
+                      href={state.downloadUrl}
+                      download
+                      className="inline-block px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition"
+                    >
+                      Download Video
+                    </a>
+                  </div>
+                )}
+              </div>
+            )}
 
           </div>
 
-          {state.loading && <p className="text-center text-gray-600 mb-4">Loading...</p>}
-          {state.error && <p className="text-center text-red-500 mb-4">{state.error}</p>}
-
-          {state.videoDetails && state.isClient && (
-            <div className="text-center mt-4 text-gray-800">
-              <Image
-                src={state.videoDetails.thumbnail_url}
-                alt="Video Thumbnail"
-                width={320}
-                height={180}
-                className="rounded-lg mx-auto mb-4"
-              />
-              <h2 className="text-xl font-semibold mb-1">{state.videoDetails.title}</h2>
-              <p><strong>Duration:</strong> {formatDuration(state.videoDetails.length)}</p>
-              <p><strong>Author:</strong> {state.videoDetails.author}</p>
-
-              <div className="mt-4">
-                <Select onValueChange={(val) => dispatch({ type: 'SET_SELECTED_QUALITY', payload: val })}>
-                  <SelectTrigger className="w-full sm:w-64 mx-auto">
-                    <SelectValue placeholder="Select quality" />
-                  </SelectTrigger>
-                  <SelectContent className="bg-white">
-                    {state.qualities.map((q, idx) => (
-                      <SelectItem className="hover:bg-slate-200" key={idx} value={q.itag.toString()}>
-                        {q.quality} {q.filesize_mb ? `(${q.filesize_mb} MB)` : ''}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="mt-4">
-                <button
-                  onClick={handleConvert}
-                  className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 transition"
-                >
-                  Convert
-                </button>
-              </div>
-
-              {state.downloadUrl && (
-                <div className="mt-4">
-                  <a
-                    href={state.downloadUrl}
-                    download
-                    className="inline-block px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 transition"
-                  >
-                    Download Video
-                  </a>
-                </div>
-              )}
-            </div>
-          )}
       </div>
     </div>
   )

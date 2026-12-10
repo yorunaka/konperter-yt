@@ -19,6 +19,7 @@ export type State = {
     | { type: 'SET_LOADING'; payload: boolean }
     | { type: 'SET_DOWNLOAD_URL'; payload: string | null }
     | { type: 'SET_IS_CLIENT'; payload: boolean }
+    | { type: 'RESET_VIDEO'}
   
   export const initialState: State = {
     link: '',
@@ -49,6 +50,15 @@ export type State = {
         return { ...state, downloadUrl: action.payload }
       case 'SET_IS_CLIENT':
         return { ...state, isClient: action.payload }
+      case 'RESET_VIDEO':
+      return {
+        ...state,
+        videoDetails: null,
+        qualities: [],
+        selectedQuality: '',
+        downloadUrl: null,
+        error: null,
+      };
       default:
         return state
     }
