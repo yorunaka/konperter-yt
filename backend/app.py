@@ -70,6 +70,7 @@ def get_base_ydl_opts():
         "geo_bypass": True,
         "nocheckcertificate": True,
         "sleep_interval_requests": 1,
+        "js_runtimes": {"node": {}},
     }
     if cookie_path:
         opts["cookiefile"] = cookie_path
@@ -122,7 +123,9 @@ def checkpoint():
         return jsonify({"error": "Invalid YouTube URL"}), 400
 
     try:
-        with yt_dlp.YoutubeDL(get_base_ydl_opts()) as ydl:
+        opts = get_base_ydl_opts()
+        opts["ignore_no_formats_error"] = True
+        with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(link, download=False)
 
         duration = info.get("duration") or 0
